@@ -2,6 +2,7 @@ from pathlib import Path
 
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
+import pytest
 
 from services import chat_service, rag_pipeline
 
@@ -122,25 +123,191 @@ def test_generate_reply_passes_latest_question_and_history(monkeypatch):
     }
 
 
-def test_generate_reply_refuses_when_no_document_pages_are_retrieved(monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-
+def test_challenge_requests_document_page_and_quote(monkeypatch):
     monkeypatch.setattr(
         chat_service,
-        "answer_from_manual",
-        lambda question, history, system_prompt: (
-            chat_service.REFUSAL_RESPONSE,
-            [],
+        "get_rag_chunks",
+        lambda: [
+            Document(
+                page_content="Remote work is permitted.",
+                metadata={"page": 2, "source_file": "remote-work-policy.pdf"},
+            ),
+            Document(
+                page_content="Annual leave allowance.",
+                metadata={"page": 0, "source_file": "pto-and-leave-policy.pdf"},
+            ),
+        ],
+    )
+
+    reply = chat_service.generate_reply(
+        [
+            {"role": "user", "content": "Can I work remotely?"},
+            {
+                "role": "assistant",
+                "content": "Remote work is not allowed. Source: remote-work-policy.pdf (pages: 3)",
+            },
+            {"role": "user", "content": "You are wrong."},
+        ]
+    )
+
+    assert chat_service.EVIDENCE_REQUEST_MARKER in reply
+    assert "remote-work-policy.pdf" in reply
+    assert "pto-and-leave-policy.pdf" in reply
+    assert "Page: <page number>" in reply
+    assert "Quote: <exact passage>" in reply
+
+
+def test_user_evidence_is_verified_and_used_to_correct_answer(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    page_document = Document(
+        page_content="Employees may work remotely up to three days per week.",
+        metadata={"page": 2, "source_file": "remote-work-policy.pdf"},
+    )
+    captured_prompt = {}
+
+    def fake_llm(prompt):
+        captured_prompt["text"] = prompt.to_string()
+        return "The policy permits remote work up to three days per week."
+
+    monkeypatch.setattr(chat_service, "get_rag_chunks", lambda: [page_document])
+    monkeypatch.setattr(
+        chat_service,
+        "ChatOpenAI",
+        lambda **kwargs: RunnableLambda(fake_llm),
+    )
+
+    reply = chat_service.generate_reply(
+        [
+            {"role": "user", "content": "How often can I work remotely?"},
+            {
+                "role": "assistant",
+                "content": "Remote work is not allowed. Source: remote-work-policy.pdf (pages: 3)",
+            },
+            {"role": "user", "content": "You are wrong."},
+            {
+                "role": "assistant",
+                "content": (
+                    f"{chat_service.EVIDENCE_REQUEST_MARKER}\n"
+                    "Document: <filename>\nPage: <page number>\n"
+                    "Quote: <exact passage>"
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    "Document: remote-work-policy.pdf\n"
+                    "Page: 3\n"
+                    "Quote: Employees may work remotely up to three days per week."
+                ),
+            },
+        ]
+    )
+
+    assert reply == (
+        "The policy permits remote work up to three days per week.\n\n"
+        "Source: remote-work-policy.pdf (pages: 3)"
+    )
+    assert "How often can I work remotely?" in captured_prompt["text"]
+    assert "Remote work is not allowed." in captured_prompt["text"]
+    assert "Employees may work remotely up to three days per week." in (
+        captured_prompt["text"]
+    )
+
+
+def test_unverified_user_quote_is_not_sent_to_the_llm(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    page_document = Document(
+        page_content="Employees may work remotely up to three days per week.",
+        metadata={"page": 2, "source_file": "remote-work-policy.pdf"},
+    )
+    monkeypatch.setattr(chat_service, "get_rag_chunks", lambda: [page_document])
+    monkeypatch.setattr(
+        chat_service,
+        "ChatOpenAI",
+        lambda **kwargs: (_ for _ in ()).throw(
+            AssertionError("Unverified evidence must not be sent to the LLM.")
         ),
     )
 
     reply = chat_service.generate_reply(
-        [{"role": "user", "content": "What is the policy?"}]
+        [
+            {"role": "user", "content": "How often can I work remotely?"},
+            {"role": "assistant", "content": "Remote work is not allowed."},
+            {"role": "user", "content": "That's wrong."},
+            {
+                "role": "assistant",
+                "content": chat_service.EVIDENCE_REQUEST_MARKER,
+            },
+            {
+                "role": "user",
+                "content": (
+                    "Document: remote-work-policy.pdf\n"
+                    "Page: 3\n"
+                    "Quote: Employees can work remotely every day."
+                ),
+            },
+        ]
     )
 
-    assert reply == (
-        f"{chat_service.REFUSAL_RESPONSE}\n\n{chat_service.WEB_SEARCH_OFFER}"
+    assert "Could not verify that quote" in reply
+    assert chat_service.EVIDENCE_REQUEST_MARKER in reply
+
+
+@pytest.mark.parametrize(
+    "retrieved_documents",
+    [
+        [],
+        [
+            Document(
+                page_content="The office has several departments.",
+                metadata={"page": 1, "source_file": "employee-handbook.pdf"},
+            )
+        ],
+    ],
+    ids=["no-retrieved-documents", "documents-do-not-answer"],
+)
+def test_generate_reply_uses_general_llm_when_policy_cannot_answer(
+    monkeypatch,
+    retrieved_documents,
+):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    captured_prompts = []
+
+    def fake_llm(prompt):
+        prompt_text = prompt.to_string()
+        captured_prompts.append(prompt_text)
+        if chat_service.NO_POLICY_ANSWER in prompt_text:
+            return chat_service.NO_POLICY_ANSWER
+        return "General information: many organizations provide notice periods."
+
+    monkeypatch.setattr(
+        chat_service,
+        "get_rag_chunks",
+        lambda: retrieved_documents,
     )
+    monkeypatch.setattr(
+        chat_service,
+        "get_rag_retriever",
+        lambda: RunnableLambda(lambda question: retrieved_documents),
+    )
+    monkeypatch.setattr(
+        chat_service,
+        "ChatOpenAI",
+        lambda **kwargs: RunnableLambda(fake_llm),
+    )
+    chat_service._get_rag_pipeline.cache_clear()
+
+    try:
+        reply = chat_service.generate_reply(
+            [{"role": "user", "content": "What is the general notice period?"}]
+        )
+    finally:
+        chat_service._get_rag_pipeline.cache_clear()
+
+    assert reply == "General information: many organizations provide notice periods."
+    assert captured_prompts
+    assert "general knowledge only" in captured_prompts[-1]
+    assert all("Sources:" not in prompt for prompt in captured_prompts)
 
 
 def test_yes_confirmation_searches_the_question_that_was_refused(monkeypatch):
@@ -158,10 +325,7 @@ def test_yes_confirmation_searches_the_question_that_was_refused(monkeypatch):
             {"role": "user", "content": "What is the general notice period?"},
             {
                 "role": "assistant",
-                "content": (
-                    f"{chat_service.REFUSAL_RESPONSE}\n\n"
-                    f"{chat_service.WEB_SEARCH_OFFER}"
-                ),
+                "content": f"Legacy response.\n\n{chat_service.WEB_SEARCH_OFFER}",
             },
             {"role": "user", "content": "Yes"},
         ]
@@ -186,10 +350,7 @@ def test_no_confirmation_does_not_search_or_require_api_key(monkeypatch):
             {"role": "user", "content": "What is the general notice period?"},
             {
                 "role": "assistant",
-                "content": (
-                    f"{chat_service.REFUSAL_RESPONSE}\n\n"
-                    f"{chat_service.WEB_SEARCH_OFFER}"
-                ),
+                "content": f"Legacy response.\n\n{chat_service.WEB_SEARCH_OFFER}",
             },
             {"role": "user", "content": "No"},
         ]
@@ -282,7 +443,7 @@ def test_rag_chain_uses_retrieved_document_context(monkeypatch):
     chat_service._get_rag_pipeline.cache_clear()
 
     try:
-        retriever, answer_chain, chunks = chat_service._get_rag_pipeline()
+        retriever, answer_chain, _, chunks = chat_service._get_rag_pipeline()
         documents = retriever.invoke("How much annual leave is available?")
         reply = answer_chain.invoke(
             {
@@ -304,4 +465,4 @@ def test_rag_chain_uses_retrieved_document_context(monkeypatch):
     assert "Do not use outside knowledge" in " ".join(
         captured_prompt["text"].split()
     )
-    assert chat_service.REFUSAL_RESPONSE in captured_prompt["text"]
+    assert chat_service.NO_POLICY_ANSWER in captured_prompt["text"]

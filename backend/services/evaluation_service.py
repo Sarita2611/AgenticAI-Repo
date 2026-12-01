@@ -21,7 +21,7 @@ EVALUATION_PROMPT = ChatPromptTemplate.from_messages(
         (
             "human",
             """Score two metrics:
-- faithfulness: share of factual claims in the actual answer supported by the retrieved context; a refusal with no claims may score 1.
+- faithfulness: share of factual claims in the actual answer supported by the retrieved context; an answer with no factual claims may score 1.
 - answer_relevancy: how directly and completely the actual answer addresses the question and expected answer.
 
 Question:

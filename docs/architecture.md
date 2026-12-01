@@ -36,8 +36,12 @@ authorization and is not suitable for production.
    the service loads the PDFs configured by `RAG_DOCUMENT_PATH` and synchronizes
    their chunks with the persistent pgvector store, embedding only new or
    changed chunks.
-   If the retrieved manual context cannot answer, the service asks permission
-   before performing a general web search and summarizing its results.
+   If retrieved context cannot answer, the service uses a separate general
+   answer prompt and does not present that answer as employer policy.
+   If a user challenges an answer, the service asks them to identify a PDF,
+   page, and quote using the customer portal's document selector and evidence
+   form. The service verifies the quote against the document, then asks the LLM
+   to re-evaluate the answer using that evidence.
 4. The admin console calls the user and hero CRUD endpoints and reads
    `/chat/history/{user_id}`. Its evaluation dashboard supports labeled
    dataset creation, run comparisons, and per-question retrieved-context

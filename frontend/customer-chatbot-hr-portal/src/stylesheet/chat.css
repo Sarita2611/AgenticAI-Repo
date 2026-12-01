@@ -74,6 +74,12 @@
 .web-search-choices { display: flex; gap: 7px; margin-top: 8px; }
 .web-search-choices button { border: 1px solid #e8c2a5; border-radius: 6px; padding: 5px 9px; background: #fff; color: #aa5a2a; font: inherit; font-size: 10px; cursor: pointer; }
 .web-search-choices button:disabled { opacity: .5; cursor: default; }
+.evidence-form { display: grid; gap: 9px; margin-top: 10px; padding: 12px; border: 1px solid #e8c2a5; border-radius: 8px; background: #fff; }
+.evidence-form label { display: grid; gap: 5px; color: #606978; font-size: 10px; font-weight: 600; }
+.evidence-form input, .evidence-form select, .evidence-form textarea { width: 100%; min-width: 0; padding: 8px; border: 1px solid #e5e7ed; border-radius: 6px; color: #424a59; background: #fff; font: inherit; font-size: 11px; }
+.evidence-form textarea { resize: vertical; line-height: 1.5; }
+.evidence-form button { justify-self: end; padding: 7px 10px; border: 1px solid #e8c2a5; border-radius: 6px; background: #fff8f1; color: #aa5a2a; font-size: 10px; cursor: pointer; }
+.evidence-form button:disabled { opacity: .5; cursor: default; }
 .message-body p:hover { box-shadow: 0 3px 4px #3540520a, 0 12px 18px #35405218, 0 25px 36px #35405220, inset 0 1px 0 #fff; transform: perspective(700px) rotateY(0) rotateX(0) translateY(-5px) translateZ(10px); }
 .from-user .message-body p { border-color: #f0ceb5; border-radius: 12px 3px 12px 12px; background: linear-gradient(145deg, #fffaf6 8%, #ffeadb 100%); box-shadow: 0 2px 2px #a752210c, 0 8px 12px #a7522118, 0 18px 28px #a7522124, inset 0 1px 0 #fff; transform: perspective(700px) rotateY(-2deg) rotateX(2deg) translateZ(5px); transform-origin: right center; }
 .from-user .message-body p:hover { box-shadow: 0 3px 4px #a752210c, 0 12px 18px #a752211e, 0 25px 36px #a752212b, inset 0 1px 0 #fff; transform: perspective(700px) rotateY(0) rotateX(0) translateY(-5px) translateZ(10px); }

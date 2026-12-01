@@ -32,11 +32,13 @@ The response contains `reply` and `message_id`. Chat requests return `503` if
 or the model request fails. RAG uses all PDF files in `docs/Input-document` by
 default; set `RAG_DOCUMENT_PATH` to a local PDF path or directory to change
 the input. Replies are grounded only in those documents; if no supporting
-information is retrieved, the assistant explicitly says the documents do not
-provide it and offers an optional web search. Web search runs only after user
-confirmation; its answer is labeled as general information and includes source
-URLs. Manual-supported answers include source filenames and page numbers,
-displayed in small text in the customer chat.
+information is retrieved, the assistant falls back to a separate LLM prompt
+for a concise general answer, clearly distinguished from employer policy.
+Document-supported answers include source filenames and page numbers,
+displayed in small text in the customer chat. If a user disputes an answer,
+the assistant requests a source PDF, page number, and exact quote, verifies the
+quote against that page, and then asks the LLM to review the answer using the
+verified evidence.
 
 ## RAG evaluation (admin)
 

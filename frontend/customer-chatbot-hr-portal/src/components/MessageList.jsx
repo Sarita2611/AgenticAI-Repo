@@ -1,8 +1,7 @@
 import React from "react";
 import { Avatar, Brand } from "./Brand.jsx";
 
-const policyPagesPattern =
-  /\n\nSource: HR Policy Manual 2023\.pdf \(pages: ([\d, ]+)\)$/;
+const sourcesPattern = /\n\n(Sources?): ([\s\S]+)$/;
 const webSearchOffer =
   "Would you like me to search the web for a general answer? Reply yes or no.";
 
@@ -15,16 +14,10 @@ function Message({
 }) {
   const isUser = message.role === "user";
   const content = message.content || "";
-  const citation = isUser ? null : content.match(policyPagesPattern);
+  const citation = isUser ? null : content.match(sourcesPattern);
   const messageContent = citation
     ? content.slice(0, citation.index)
     : content;
-  const sourcePages = citation
-    ? citation[1]
-        .split(",")
-        .map((page) => page.trim())
-        .filter(Boolean)
-    : [];
 
   return (
     <article className={`message-row ${isUser ? "from-user" : ""}`}>
@@ -41,10 +34,9 @@ function Message({
           <span>{isUser ? "YOU" : "PEOPLE & CULTURE"}</span>
         </div>
         <p>{messageContent}</p>
-        {sourcePages.length > 0 && (
+        {citation && (
           <small className="message-source">
-            Source: HR Policy Manual 2023.pdf · page
-            {sourcePages.length > 1 ? "s" : ""} {sourcePages.join(", ")}
+            {citation[1]}: {citation[2]}
           </small>
         )}
         {!isUser && isLastMessage && content.includes(webSearchOffer) && (

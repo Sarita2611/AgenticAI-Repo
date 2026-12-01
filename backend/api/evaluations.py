@@ -38,8 +38,9 @@ MAX_RUN_HISTORY = 20
 MAX_CHAT_QUESTIONS = 100
 
 
-def _average(values: list[float]) -> float | None:
-    return sum(values) / len(values) if values else None
+def _average(values: list[float | None]) -> float | None:
+    scored_values = [value for value in values if value is not None]
+    return sum(scored_values) / len(scored_values) if scored_values else None
 
 
 @router.get("/dashboard", response_model=EvaluationDashboard)
@@ -111,22 +112,26 @@ def add_evaluation_question(
     payload: EvaluationDatasetCreate,
     session: Session = Depends(get_session),
 ):
-    try:
-        available_chunk_ids = {
-            chunk.metadata.get("chunk_id") for chunk in get_rag_chunks()
-        }
-    except ChatServiceError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(error),
-        ) from error
+    if payload.relevant_chunk_ids:
+        try:
+            available_chunk_ids = {
+                chunk.metadata.get("chunk_id") for chunk in get_rag_chunks()
+            }
+        except ChatServiceError as error:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(error),
+            ) from error
 
-    unknown_chunk_ids = set(payload.relevant_chunk_ids) - available_chunk_ids
-    if unknown_chunk_ids:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Unknown HR policy chunk IDs: {', '.join(sorted(unknown_chunk_ids))}",
-        )
+        unknown_chunk_ids = set(payload.relevant_chunk_ids) - available_chunk_ids
+        if unknown_chunk_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "Unknown HR policy chunk IDs: "
+                    f"{', '.join(sorted(unknown_chunk_ids))}"
+                ),
+            )
 
     dataset_item = EvaluationDataset.model_validate(payload)
     dataset_item.relevant_chunk_ids = list(dict.fromkeys(payload.relevant_chunk_ids))

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Generator
 
 from dotenv import load_dotenv
+from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -18,7 +19,18 @@ engine = create_engine(DATABASE_URL, echo=False)
 def create_db_and_tables() -> None:
     from models import schemas  # noqa: F401
 
+    with engine.begin() as connection:
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     SQLModel.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                'ALTER TABLE "ragevaluationresult" '
+                'ALTER COLUMN "precision" DROP NOT NULL, '
+                'ALTER COLUMN "recall" DROP NOT NULL, '
+                'ALTER COLUMN "mrr" DROP NOT NULL'
+            )
+        )
 
 
 def get_session() -> Generator[Session, None, None]:

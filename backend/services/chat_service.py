@@ -1,28 +1,23 @@
-import hashlib
 import os
 from functools import lru_cache
 from operator import itemgetter
-from pathlib import Path
 from typing import TypedDict
-from urllib.parse import unquote, urlparse
 
 from ddgs import DDGS
-from langchain_community.document_loaders import PyPDFLoader
-from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import PromptTemplate
 from langchain_core.retrievers import BaseRetriever
 from langchain_core.runnables import Runnable
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_openai import ChatOpenAI
+from services.rag_pipeline import (
+    RagPipelineError,
+    get_rag_chunks as _get_rag_chunks,
+    get_rag_configuration as _get_rag_configuration,
+    get_rag_retriever,
+)
 
-DEFAULT_DOCUMENT_PATH = Path.home() / "Desktop" / "HR Policy Manual 2023.pdf"
-RAG_CHUNK_SIZE = 1000
-RAG_CHUNK_OVERLAP = 200
-RAG_TOP_K = 4
 RAG_MODEL_NAME = "gpt-4o-mini"
-RAG_EMBEDDING_MODEL = "text-embedding-3-small"
 RAG_PROMPT_VERSION = "hr-rag-v1"
 REFUSAL_RESPONSE = "The HR Policy Manual does not provide this information."
 HR_SYSTEM_PROMPT = (
@@ -81,21 +76,32 @@ Answer:"""
 
 def format_docs(docs: list[Document]) -> str:
     return "\n\n".join(
-        f"Page {doc.metadata['page'] + 1}:\n{doc.page_content}"
+        f"{doc.metadata.get('source_file', 'Policy document')}, "
+        f"page {doc.metadata['page'] + 1}:\n{doc.page_content}"
         if isinstance(doc.metadata.get("page"), int)
-        else doc.page_content
+        else (
+            f"{doc.metadata.get('source_file', 'Policy document')}:\n"
+            f"{doc.page_content}"
+        )
         for doc in docs
     )
 
 
-def _source_pages(docs: list[Document]) -> list[int]:
-    return sorted(
-        {
-            page + 1
-            for doc in docs
-            if isinstance((page := doc.metadata.get("page")), int) and page >= 0
-        }
-    )
+def _source_references(docs: list[Document]) -> list[str]:
+    pages_by_source: dict[str, set[int]] = {}
+    for doc in docs:
+        page = doc.metadata.get("page")
+        if not isinstance(page, int) or page < 0:
+            continue
+        source = doc.metadata.get("source_file", "Policy document.pdf")
+        if not isinstance(source, str):
+            source = "Policy document.pdf"
+        pages_by_source.setdefault(source, set()).add(page + 1)
+
+    return [
+        f"{source} (pages: {', '.join(str(page) for page in sorted(pages))})"
+        for source, pages in pages_by_source.items()
+    ]
 
 
 def _refusal_with_search_offer() -> str:
@@ -157,64 +163,19 @@ def _search_web(question: str) -> str:
     return f"{answer}\n\nWeb search sources:\n{sources}"
 
 
-def _resolve_document_path(configured_path: str | None) -> Path:
-    if not configured_path:
-        return DEFAULT_DOCUMENT_PATH
-
-    parsed = urlparse(configured_path)
-    if parsed.scheme != "file":
-        return Path(configured_path)
-
-    path = unquote(parsed.path)
-    if (
-        os.name == "nt"
-        and path.startswith("/")
-        and len(path) > 2
-        and path[2] == ":"
-    ):
-        path = path[1:]
-    return Path(path)
-
-
-@lru_cache(maxsize=1)
-def _load_rag_chunks() -> tuple[Document, ...]:
-    document_path = _resolve_document_path(os.getenv("RAG_DOCUMENT_PATH"))
-    if not document_path.is_file():
-        raise ChatServiceError("The configured HR policy PDF could not be found.")
-
-    documents = PyPDFLoader(str(document_path)).load()
-    if not documents:
-        raise ChatServiceError("The configured HR policy PDF contains no pages.")
-
-    splits = RecursiveCharacterTextSplitter(
-        chunk_size=RAG_CHUNK_SIZE,
-        chunk_overlap=RAG_CHUNK_OVERLAP,
-    ).split_documents(documents)
-    if not splits:
-        raise ChatServiceError("The configured HR policy PDF contains no text.")
-
-    for split in splits:
-        page = split.metadata.get("page", 0)
-        page_number = page + 1 if isinstance(page, int) else 1
-        chunk_hash = hashlib.sha256(
-            f"{page_number}\0{split.page_content}".encode("utf-8")
-        ).hexdigest()[:16]
-        split.metadata["chunk_id"] = f"hr-policy-p{page_number}-{chunk_hash}"
-    return tuple(splits)
-
-
-def get_rag_chunks() -> list[Document]:
-    return list(_load_rag_chunks())
-
-
 def get_rag_configuration() -> dict[str, str | int]:
     return {
         "model_name": RAG_MODEL_NAME,
-        "embedding_model": RAG_EMBEDDING_MODEL,
+        **_get_rag_configuration(),
         "prompt_version": RAG_PROMPT_VERSION,
-        "chunk_size": RAG_CHUNK_SIZE,
-        "top_k": RAG_TOP_K,
     }
+
+
+def get_rag_chunks() -> list[Document]:
+    try:
+        return _get_rag_chunks()
+    except RagPipelineError as error:
+        raise ChatServiceError(str(error)) from error
 
 
 @lru_cache(maxsize=1)
@@ -223,12 +184,8 @@ def _get_rag_pipeline() -> tuple[
     Runnable[dict[str, str], str],
     tuple[Document, ...],
 ]:
-    chunks = _load_rag_chunks()
-    vectorstore = Chroma.from_documents(
-        documents=list(chunks),
-        embedding=OpenAIEmbeddings(model=RAG_EMBEDDING_MODEL),
-    )
-    retriever = vectorstore.as_retriever(search_kwargs={"k": RAG_TOP_K})
+    chunks = tuple(get_rag_chunks())
+    retriever = get_rag_retriever()
     llm = ChatOpenAI(model=RAG_MODEL_NAME, temperature=0)
 
     answer_chain = (
@@ -323,8 +280,8 @@ def generate_reply(messages: list[ChatMessageInput]) -> str:
     if REFUSAL_RESPONSE.casefold() in reply.casefold():
         return _refusal_with_search_offer()
 
-    pages = _source_pages(documents)
-    if not pages:
+    sources = _source_references(documents)
+    if not sources:
         raise ChatServiceError("Retrieved HR policy pages are missing page numbers.")
-    page_list = ", ".join(str(page) for page in pages)
-    return f"{reply}\n\nSource: HR Policy Manual 2023.pdf (pages: {page_list})"
+    source_label = "Source" if len(sources) == 1 else "Sources"
+    return f"{reply}\n\n{source_label}: {'; '.join(sources)}"

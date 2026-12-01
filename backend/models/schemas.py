@@ -111,9 +111,9 @@ class RagEvaluationResult(SQLModel, table=True):
         default_factory=list,
         sa_column=Column(JSON, nullable=False),
     )
-    precision: float
-    recall: float
-    mrr: float
+    precision: Optional[float] = Field(default=None)
+    recall: Optional[float] = Field(default=None)
+    mrr: Optional[float] = Field(default=None)
     faithfulness: float
     answer_relevancy: float
     execution_time: float
@@ -126,7 +126,7 @@ class RagEvaluationResult(SQLModel, table=True):
 class EvaluationDatasetCreate(SQLModel):
     question: str = Field(min_length=1)
     expected_answer: str = Field(min_length=1)
-    relevant_chunk_ids: list[str] = Field(min_length=1)
+    relevant_chunk_ids: list[str] = Field(default_factory=list)
     category: str = Field(default="General", min_length=1)
     dataset_version: str = Field(default="v1", min_length=1)
 

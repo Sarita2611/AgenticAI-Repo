@@ -43,10 +43,10 @@ Retrieved context:
 def calculate_retrieval_metrics(
     retrieved_chunk_ids: list[str],
     relevant_chunk_ids: list[str],
-) -> tuple[float, float, float]:
+) -> tuple[float | None, float | None, float | None]:
     relevant = set(relevant_chunk_ids)
     if not relevant:
-        raise ValueError("At least one relevant chunk ID is required.")
+        return None, None, None
 
     ranked_chunks = list(dict.fromkeys(retrieved_chunk_ids))
     matches = sum(chunk_id in relevant for chunk_id in ranked_chunks)

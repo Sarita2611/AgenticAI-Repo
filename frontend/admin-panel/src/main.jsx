@@ -5,19 +5,13 @@ import EvaluationDashboard from "./components/EvaluationDashboard.jsx";
 import "./style.css";
 
 const ADMIN_STORAGE_KEY = "hr-chatbot-demo-admin";
-const policyPagesPattern =
-  /\n\nSource: HR Policy Manual 2023\.pdf \(pages: ([\d, ]+)\)$/;
+const sourcesPattern = /\n\n(Sources?): ([\s\S]+)$/;
 
 function getHistoryMessage(content) {
-  const citation = content.match(policyPagesPattern);
+  const citation = content.match(sourcesPattern);
   return {
     content: citation ? content.slice(0, citation.index) : content,
-    sourcePages: citation
-      ? citation[1]
-          .split(",")
-          .map((page) => page.trim())
-          .filter(Boolean)
-      : [],
+    sources: citation ? `${citation[1]}: ${citation[2]}` : "",
   };
 }
 
@@ -33,11 +27,9 @@ function HistoryMessage({ message }) {
         </time>
       </div>
       <p>{displayMessage.content}</p>
-      {displayMessage.sourcePages.length > 0 && (
+      {displayMessage.sources && (
         <small className="message-source">
-          Source: HR Policy Manual 2023.pdf · page
-          {displayMessage.sourcePages.length > 1 ? "s" : ""}{" "}
-          {displayMessage.sourcePages.join(", ")}
+          {displayMessage.sources}
         </small>
       )}
     </li>

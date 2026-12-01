@@ -344,7 +344,10 @@ export default function EvaluationDashboard() {
           <div className="card-heading">
             <div>
               <h2 id="evaluation-form-heading">Evaluation dataset</h2>
-              <p>Add a reference answer and select the relevant manual chunks.</p>
+              <p>
+                Add a reference answer and optionally select relevant chunks
+                for retrieval scoring.
+              </p>
             </div>
             <span className="dataset-count">{dataset.length} question(s)</span>
           </div>
@@ -420,7 +423,7 @@ export default function EvaluationDashboard() {
             </div>
 
             <label htmlFor="evaluation-chunks">
-              Relevant chunks ({form.relevant_chunk_ids.length} selected)
+              Relevant chunks (optional · {form.relevant_chunk_ids.length} selected)
             </label>
             <input
               aria-label="Filter policy chunks"
@@ -432,7 +435,6 @@ export default function EvaluationDashboard() {
               id="evaluation-chunks"
               multiple
               onChange={updateRelevantChunks}
-              required
               size={8}
               value={form.relevant_chunk_ids}
             >
@@ -444,6 +446,8 @@ export default function EvaluationDashboard() {
             </select>
             <small className="form-help">
               Hold Ctrl (Windows) or Command (Mac) to select multiple chunks.
+              Leave this empty to retrieve from all indexed chunks; retrieval
+              scores are omitted without labels.
             </small>
 
             <button className="button primary" disabled={saving} type="submit">
@@ -460,7 +464,10 @@ export default function EvaluationDashboard() {
             </div>
           </div>
           {dataset.length === 0 ? (
-            <p className="state">Add at least one labeled question to run an evaluation.</p>
+            <p className="state">
+              Add at least one question to run an evaluation. Relevant chunks
+              are optional.
+            </p>
           ) : (
             <div className="table-wrap">
               <table className="evaluation-table">
@@ -478,7 +485,9 @@ export default function EvaluationDashboard() {
                       <td>{item.question}</td>
                       <td>{item.dataset_version}</td>
                       <td>{item.category}</td>
-                      <td>{item.relevant_chunk_ids.length}</td>
+                      <td>
+                        {item.relevant_chunk_ids.length || "None (all chunks)"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

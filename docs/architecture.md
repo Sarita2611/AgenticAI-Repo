@@ -10,11 +10,14 @@
   including evaluation datasets, runs, and per-question results.
 - `backend/app/database.py` creates the SQLAlchemy engine and request-scoped
   database sessions from `DATABASE_URL`.
-- `backend/services/chat_service.py` loads the HR policy PDF, splits and embeds
-  it in an in-memory Chroma vector store, retrieves
-  relevant context for chat questions, includes source page numbers with
-  supported answers, and converts configuration or provider failures into
-  explicit service errors.
+- `backend/services/rag_pipeline.py` extracts PDF pages, chunks the content,
+  embeds and synchronizes chunks in the persistent PostgreSQL pgvector store,
+  and provides a retriever. The `RAG_DOCUMENT_PATH` setting accepts a PDF or a
+  directory of PDFs.
+- `backend/services/chat_service.py` orchestrates retrieval and answer
+  generation, includes source filenames and page numbers with supported
+  answers, and converts configuration or provider failures into explicit
+  service errors.
 - `frontend/customer-chatbot-hr-portal/` is the responsive React chatbot UI.
 - `frontend/admin-panel/` is a username-gated demo console for user/hero CRUD,
   RAG evaluation, chat history, and direct Swagger access.
@@ -30,8 +33,9 @@ authorization and is not suitable for production.
 2. The portal loads `/chat/history/{user_id}` and sends messages to `/chat/`.
 3. The chat API checks the user, retrieves recent history, calls the chat
    service, and stores both sides of the exchange. On the first chat request,
-   the service loads `HR Policy Manual 2023.pdf` and builds its in-memory
-   vector store; the store is recreated after a backend restart.
+   the service loads the PDFs configured by `RAG_DOCUMENT_PATH` and synchronizes
+   their chunks with the persistent pgvector store, embedding only new or
+   changed chunks.
    If the retrieved manual context cannot answer, the service asks permission
    before performing a general web search and summarizing its results.
 4. The admin console calls the user and hero CRUD endpoints and reads
@@ -43,12 +47,10 @@ authorization and is not suitable for production.
 
 ## Configuration and runtime
 
-Copy `backend/.env.example` to `backend/.env`, configure the database URL, and
-set `OPENAI_API_KEY` to enable assistant replies. PostgreSQL is supplied by the
-root `docker-compose.yml`; it exposes port `4134` on the host. The Vite
-development servers use ports `5173` (customer) and `5174` (admin), both allowed
-by the API's CORS configuration. The RAG service looks for
-`HR Policy Manual 2023.pdf` on the current user's Desktop by default; set
-`RAG_DOCUMENT_PATH` to override the file location. Docker Compose mounts this
-Desktop file at `/app/data/HR Policy Manual 2023.pdf` and sets the container
-path automatically.
+Copy `backend/.env.example` to `backend/.env`, configure the database URL and
+`OPENAI_API_KEY`, and set `RAG_DOCUMENT_PATH` to a PDF or a directory of PDFs.
+It defaults to `docs/Input-document`. PostgreSQL is supplied by the root
+`docker-compose.yml`; it exposes port `4134` on the host. The Vite development
+servers use ports `5173` (customer) and `5174` (admin), both allowed by the
+API's CORS configuration. Compose mounts `docs/Input-document` into the backend
+container at the matching path.

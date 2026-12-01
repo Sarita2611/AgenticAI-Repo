@@ -18,16 +18,17 @@ uvicorn app.main:app --reload
 The database URL defaults to the Compose service on `localhost:4134`. The API
 documentation is at `http://127.0.0.1:8000/docs`.
 
-The chat service uses retrieval-augmented generation (RAG) over
-`HR Policy Manual 2023.pdf`. By default it expects this file on the current
-user's Desktop; set `RAG_DOCUMENT_PATH` to a local path or `file:///` URI to
-override it. On its first chat request, the service splits and embeds the PDF
-content and creates an in-memory Chroma vector store, which is rebuilt after
-each backend restart. Docker Compose mounts the Desktop PDF into the container
-and configures `RAG_DOCUMENT_PATH` automatically.
-If the manual has no answer, the assistant offers a yes/no web search. It only
-searches after the user confirms; web answers are labeled as general
-information and include their source URLs.
+The chat service uses RAG over the PDF files in `docs/Input-document` by
+default. Set `RAG_DOCUMENT_PATH` in `backend/.env` to a repository-relative or
+absolute path to use a different PDF or directory. The service stores
+embeddings in PostgreSQL using the pgvector extension. Docker Compose uses a
+pgvector-enabled PostgreSQL image, enables the extension on startup, and mounts
+the configured input-document folder. Chunks are synchronized by stable ID,
+so existing embeddings persist across backend restarts and unchanged chunks
+aren't re-embedded. Replies cite the source PDF and page numbers.
+If the documents don't provide an answer, the assistant offers a yes/no web
+search. It only searches after the user confirms; web answers are labeled as
+general information and include their source URLs.
 
 The customer portal runs at `http://localhost:5173`; the admin console runs
 separately at `http://localhost:5174`.

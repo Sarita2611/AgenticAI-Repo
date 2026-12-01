@@ -27,9 +27,8 @@ def test_retrieval_metrics_deduplicate_retrieved_chunks():
     assert mrr == pytest.approx(1 / 2)
 
 
-def test_retrieval_metrics_requires_relevant_chunk_labels():
-    with pytest.raises(ValueError, match="At least one relevant chunk ID"):
-        calculate_retrieval_metrics(["chunk-a"], [])
+def test_retrieval_metrics_are_unavailable_without_relevant_chunk_labels():
+    assert calculate_retrieval_metrics(["chunk-a"], []) == (None, None, None)
 
 
 def test_evaluation_tables_create_and_store_json_fields():
